@@ -66,6 +66,11 @@ CYCLONEDX_IMAGE_ADD_CPE_AND_PURL ??= "0"
 # generated CPE entirely; validated against the CPE 2.3 grammar.
 CYCLONEDX_IMAGE_CPE ??= ""
 
+# repository_url qualifier of the image PURL. Unset: the remote url of the
+# image recipe's layer. Empty: omit the qualifier, e.g. for an internal
+# remote. Otherwise: this url, e.g. the public mirror of the layer.
+#CYCLONEDX_IMAGE_PURL_REPOSITORY_URL = ""
+
 # Add layer sources as external references to metadata.component in the
 # CycloneDX SBOM.
 CYCLONEDX_ADD_LAYER_REFERENCES ??= "1"
@@ -822,6 +827,10 @@ def image_purl_facts(d):
     layer_version = oe.buildcfg.get_metadata_git_revision(layer_path)
     if not layer_version or layer_version == "<unknown>":
         layer_version = None
+    # A set value replaces the layer's remote url; an empty one omits it.
+    repository_url = d.getVar("CYCLONEDX_IMAGE_PURL_REPOSITORY_URL")
+    if repository_url is not None:
+        return base_purl, layer_version, repository_url or None
     try:
         repository_url = get_layer_public_remote_url(d, layer_path, source_layer["name"])
     except RuntimeError as e:

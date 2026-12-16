@@ -171,6 +171,16 @@ Credentials embedded in the resolved remote url are stripped.
 See the [Yocto Definition in the PURL Specification](https://github.com/package-url/purl-spec/blob/ebbeb6fd2f391cd786e6ce075c9cb78ef3ca4bf5/types/yocto-definition.json#L46)
 for reference.
 
+The `repository_url` qualifier comes from the git remote of the image
+recipe's layer. To publish a different url, e.g. the public mirror of an
+internally hosted layer, or to omit the qualifier, set:
+
+```sh
+CYCLONEDX_IMAGE_PURL_REPOSITORY_URL = "https://github.com/example/meta-image.git"
+# or, to leave the qualifier out:
+CYCLONEDX_IMAGE_PURL_REPOSITORY_URL = ""
+```
+
 ### Yocto Metadata Layer References
 
 The layers that have a git remote url are added to the `externalReferences` of
