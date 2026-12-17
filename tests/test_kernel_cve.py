@@ -188,6 +188,54 @@ def test_non_supplier_adp_for_other_product_still_retains_cve(kernel):
     assert exclusions(kernel) == {}
 
 
+def subsystem(kernel, directory, names):
+    for name in names:
+        path = kernel.source / directory / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+
+
+def test_local_header_in_uncompiled_subsystem_is_excluded(kernel):
+    subsystem(kernel, "net/unused", ["a.c", "local.h"])
+    cve_id, _ = record(kernel, files=["net/unused/a.c", "net/unused/local.h"])
+    assert list(exclusions(kernel)) == [cve_id]
+    assert "local headers" in exclusions(kernel)[cve_id]
+
+
+def test_header_only_cve_in_uncompiled_subsystem_is_excluded(kernel):
+    subsystem(kernel, "net/unused", ["a.c", "types.h"])
+    cve_id, _ = record(kernel, files=["net/unused/types.h"])
+    assert list(exclusions(kernel)) == [cve_id]
+
+
+def test_local_header_next_to_compiled_code_is_retained(kernel):
+    # drivers/present.c is compiled, so drivers/header.h may be in use.
+    record(kernel, files=["drivers/absent.c", "drivers/header.h"])
+    assert exclusions(kernel) == {}
+
+
+def test_header_in_compiled_subdirectory_is_retained(kernel):
+    subsystem(kernel, "drivers/sub", ["b.c"])
+    kernel.compiled = {"linux-test-6.6.1/drivers/sub/b.c"}
+    subsystem(kernel, "drivers", ["local.h"])
+    record(kernel, files=["drivers/absent.c", "drivers/local.h"])
+    assert exclusions(kernel) == {}
+
+
+@pytest.mark.parametrize("header", ["include/net/shared.h", "net/unused/include/shared.h"])
+def test_include_directory_headers_are_retained(kernel, header):
+    subsystem(kernel, "net/unused", ["a.c"])
+    subsystem(kernel, os.path.dirname(header), [os.path.basename(header), "x.c"])
+    record(kernel, files=["net/unused/a.c", header])
+    assert exclusions(kernel) == {}
+
+
+def test_header_in_directory_without_c_sources_is_retained(kernel):
+    subsystem(kernel, "net/headers_only", ["only.h"])
+    record(kernel, files=["net/headers_only/only.h"])
+    assert exclusions(kernel) == {}
+
+
 @pytest.mark.parametrize("state", ["REJECTED", "RESERVED", None])
 def test_unpublished_or_unknown_metadata_retains_cve(kernel, state):
     cve_id, data = record(kernel)

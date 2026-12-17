@@ -68,9 +68,9 @@ class SourcePaths:
                     matches.add((relative, os.path.realpath(path)))
         return matches
 
-    def affected(self, path):
-        """Map an exact kernel-relative C path from a CVE record, or return None."""
-        if not exact_relative_path(path) or not path.endswith(".c"):
+    def affected(self, path, header=False):
+        """Map an exact kernel-relative C (or, with header, .h) path, or return None."""
+        if not exact_relative_path(path) or not path.endswith(".h" if header else ".c"):
             return None
         matches = set()
         for root in self.roots:
@@ -136,9 +136,15 @@ def kernel_source_snapshot(paths):
                 # ctime detects local edits even if the original mtime is restored.
                 digest.update(os.fsencode(repr((path, os.path.realpath(path), info.st_dev,
                                                info.st_ino, info.st_size, info.st_ctime_ns))))
-                if name.endswith(".c"):
+                if name.endswith(".c") or (name.endswith(".h") and local_header(path, root)):
                     candidates.add(os.path.relpath(path, root))
     return digest.hexdigest(), candidates
+
+
+def local_header(path, root):
+    """A header outside any include/ directory belongs to its subsystem."""
+    relative = os.path.relpath(path, root)
+    return not relative.startswith("include/") and "/include/" not in relative
 
 
 def compiled_source_paths(compiled_sources, paths, log):
@@ -158,9 +164,27 @@ def compiled_source_paths(compiled_sources, paths, log):
 
 
 def uncompiled_c_files(compiled, paths, candidates):
-    """Find unambiguous uncompiled C paths in the retained kernel trees."""
+    """Find unambiguous uncompiled C paths in the retained kernel trees.
+
+    A subsystem-local header counts as uncompiled when its directory holds C
+    sources and nothing in that directory tree is compiled.
+    """
+    compiled_dirs = set()
+    for path in compiled:
+        directory = os.path.dirname(path)
+        while directory not in compiled_dirs and directory != os.path.dirname(directory):
+            compiled_dirs.add(directory)
+            directory = os.path.dirname(directory)
+    c_dirs = {os.path.dirname(path) for path in candidates if path.endswith(".c")}
     uncompiled = []
     for path in sorted(candidates):
+        if path.endswith(".h"):
+            if os.path.dirname(path) not in c_dirs:
+                continue
+            mapped = paths.affected(path, header=True)
+            if mapped is not None and os.path.dirname(mapped[1]) not in compiled_dirs:
+                uncompiled.append(path)
+            continue
         mapped = paths.affected(path)
         if mapped is not None and mapped[1] not in compiled:
             uncompiled.append(path)
@@ -168,7 +192,7 @@ def uncompiled_c_files(compiled, paths, candidates):
 
 
 def affected_c_files(record, uncompiled):
-    """All affected entries must name C files recorded as uncompiled."""
+    """All affected entries must name C files (or local headers) recorded as uncompiled."""
     containers = record.get("containers", {})
     if not isinstance(containers, dict):
         return None
@@ -260,7 +284,9 @@ def find_exclusions(datadir, uncompiled_sources, version, matcher,
             continue
         if applicability[0] is not True:
             continue
-        exclusions[cve_id] = (
-            "C-only DWARF heuristic: affected files absent from the normalized "
-            "compiled-source list: " + ", ".join(sorted(affected)))
+        detail = ("C-only DWARF heuristic: affected files absent from the normalized "
+                  "compiled-source list: " + ", ".join(sorted(affected)))
+        if any(path.endswith(".h") for path in affected):
+            detail += "; nothing is compiled in the directory tree of the affected local headers"
+        exclusions[cve_id] = detail
     return exclusions
